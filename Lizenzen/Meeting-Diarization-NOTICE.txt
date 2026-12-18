@@ -1,0 +1,10 @@
+Speaker diarization model attribution
+
+pyannote.audio contributors, pyannote/speaker-diarization-community-1
+https://huggingface.co/pyannote/speaker-diarization-community-1
+Core ML conversion by Fluid Inference, distributed as
+https://huggingface.co/FluidInference/speaker-diarization-coreml
+Downloaded revision df2625ac79a7ac6b65ad868fee6d80f320da4232.
+CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+The converted model artifacts are included unchanged. See the accompanying
+provenance.json in BundledModels/speaker-diarization.

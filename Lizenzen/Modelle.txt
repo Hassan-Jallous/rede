@@ -1,0 +1,21 @@
+Rede 1.4.0 · Fork von VocaMac / Apple Silicon
+VocaMac, VocaHQ · https://github.com/VocaHQ/vocamac · AGPL-3.0 (siehe LICENSE)
+Geändert am 19.12.2026. Lokale Auslieferung, Diktat, Audioabsenkung,
+Korrekturen, Diagnose, Meetings, Sprecheranalyse und Modellinstallation.
+
+Modelle und Quellen der unveränderten Modellgewichte
+• NVIDIA Parakeet TDT v3 und CTC 110M, Core ML von Fluid Inference
+  https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml
+  https://huggingface.co/FluidInference/parakeet-ctc-110m-coreml
+  https://creativecommons.org/licenses/by/4.0/
+• Parakeet Ultra, Moondream und Fluid Inference, CC BY 4.0
+  https://huggingface.co/moondream/parakeet-ultra
+  https://huggingface.co/FluidInference/parakeet-ultra-coreml
+• Silero VAD, Silero Team, Core ML von Fluid Inference
+  https://github.com/snakers4/silero-vad
+  https://huggingface.co/FluidInference/silero-vad-coreml
+• Qwen 2.5 1.5B Instruct Q4_K_M, Qwen Team, Alibaba Cloud
+  https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF
+  Apache 2.0, siehe Apache-2.0.txt
+• pyannote Community-1, Core ML von Fluid Inference
+  Siehe Meeting-Diarization-NOTICE.txt und die Herkunftsdaten im Modellordner.

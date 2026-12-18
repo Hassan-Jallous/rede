@@ -1,0 +1,5 @@
+VocaMac Live includes portions of WisprDuck 1.5.4 (kalepail and contributors).
+https://github.com/kalepail/wispr-duck/tree/v1.5.4
+Licensed under the Apache License, Version 2.0. See WisprDuck-LICENSE.txt.
+The integrated audio engine is triggered by dictation state. The original
+standalone app, microphone monitor and preference store are not included.
