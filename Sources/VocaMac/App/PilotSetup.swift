@@ -43,8 +43,9 @@ enum PilotSetup {
         // The public first install omits optional Ultra. Small updates omit
         // weights already seeded outside the bundle on earlier launches.
         let web = manager.fileExists(atPath: source.appendingPathComponent("WebInstall").path)
-        let compact = manager.fileExists(atPath: source.appendingPathComponent("CompactUpdate").path)
-        let supplemental = web || compact ? assets.filter { $0 != "parakeet-ultra" } : assets
+        let lite = manager.fileExists(atPath: source.appendingPathComponent("LiteInstall").path)
+        let compact = lite || manager.fileExists(atPath: source.appendingPathComponent("CompactUpdate").path)
+        let supplemental = lite ? ["silero-vad"] : (web || compact ? assets.filter { $0 != "parakeet-ultra" } : assets)
         for name in supplemental + (compact ? [] : [weights]) {
             let root = name == weights ? cleanup : fluid
             let target = root.appendingPathComponent(name)
@@ -68,8 +69,14 @@ enum PilotSetup {
     static func prepareIfBundled() {
         guard let source = Bundle.main.resourceURL?.appendingPathComponent(folder),
               FileManager.default.fileExists(atPath: source.path),
-              !UserDefaults.standard.bool(forKey: installed),
               let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+        let migrated = "rede.migration.bundledSpeech.v1"
+        if !UserDefaults.standard.bool(forKey: migrated),
+           FileManager.default.fileExists(atPath: source.appendingPathComponent("LiteInstall").path) {
+            LegacySpeechCache.reuseIfAvailable(support: support)
+            UserDefaults.standard.set(true, forKey: migrated)
+        }
+        guard !UserDefaults.standard.bool(forKey: installed) else { return }
         do {
             try seed(from: source, support: support, defaults: .standard,
                      microphone: AudioEngine.availableInputDevices().first(where: \.isBuiltIn))
@@ -100,9 +107,10 @@ enum PilotSetup {
         try seed(from: source, support: root, defaults: defaults, microphone: mic)
         var files = [
             "FluidAudio/Models/silero-vad/silero-vad-unified-256ms-v6.2.1.mlmodelc",
-            "FluidAudio/Models/parakeet-ctc-110m-coreml/AudioEncoder.mlmodelc",
         ]
-        if !manager.fileExists(atPath: source.appendingPathComponent("CompactUpdate").path) {
+        let lite = manager.fileExists(atPath: source.appendingPathComponent("LiteInstall").path)
+        if !lite { files.append("FluidAudio/Models/parakeet-ctc-110m-coreml/AudioEncoder.mlmodelc") }
+        if !lite, !manager.fileExists(atPath: source.appendingPathComponent("CompactUpdate").path) {
             files.append("VocaMac Live/models/cleanup/" + weights)
             if !manager.fileExists(atPath: source.appendingPathComponent("WebInstall").path) {
                 files.append("FluidAudio/Models/parakeet-ultra/Encoder.mlmodelc")

@@ -1,9 +1,9 @@
-Rede 1.4.0 · Fork von VocaMac / Apple Silicon
+Rede 1.4.1 · Fork von VocaMac / Apple Silicon
 VocaMac, VocaHQ · https://github.com/VocaHQ/vocamac · AGPL-3.0 (siehe LICENSE)
 Geändert am 19.12.2026. Lokale Auslieferung, Diktat, Audioabsenkung,
 Korrekturen, Diagnose, Meetings, Sprecheranalyse und Modellinstallation.
 
-Modelle und Quellen der unveränderten Modellgewichte
+Enthaltene und optional herunterladbare Modelle und ihre Quellen
 • NVIDIA Parakeet TDT v3 und CTC 110M, Core ML von Fluid Inference
   https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml
   https://huggingface.co/FluidInference/parakeet-ctc-110m-coreml

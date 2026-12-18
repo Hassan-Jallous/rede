@@ -159,6 +159,7 @@ struct MeetingsView: View {
                 .padding(.horizontal, 15)
                 .keyboardShortcut("n", modifiers: .command)
                 MeetingListView(coordinator: coordinator, selection: $selection)
+                MeetingModelDownload(coordinator: coordinator, selected: selection)
                 Divider()
                 Toggle("Anrufe erkennen", isOn: $coordinator.promptsForLikelyCalls)
                     .toggleStyle(.switch)

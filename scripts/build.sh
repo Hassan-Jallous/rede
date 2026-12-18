@@ -8,7 +8,7 @@
 # 3. Signs and checks continuity with the installed VocaMac Live release.
 #
 # Environment variables:
-#   APP_VERSION         — Version string to embed in Info.plist. Defaults to 1.4.0.
+#   APP_VERSION         — Version string to embed in Info.plist. Defaults to 1.4.1.
 #                         Set by CI for nightly builds (e.g., 1.3.2-nightly.20260512+abc1234).
 #   VOCAMAC_KEEP_RUNNING — Set to 1 for isolated validation without stopping the installed app.
 #   CODE_SIGN_IDENTITY  — Signing identity to use. Defaults to auto-detect
@@ -34,7 +34,7 @@ BUNDLE_ID="local.vocamac.live"
 APP_NAME="VocaMac"
 APP_DIR="${APP_NAME}.app"
 ENTITLEMENTS="VocaMac.entitlements"
-APP_VERSION="${APP_VERSION:-1.4.0}"
+APP_VERSION="${APP_VERSION:-1.4.1}"
 DERIVED_DATA=".xcode-build"
 # The llama.cpp framework's folder inside the bundle; see "Embed llama.cpp".
 FRAMEWORKS_SUBDIR="lib"
@@ -181,7 +181,13 @@ mkdir -p "${APP_DIR}/Contents/MacOS"
 mkdir -p "${APP_DIR}/Contents/Resources"
 mkdir -p "${APP_DIR}/Contents/Resources/BundledModels/whisperkit-coreml"
 
-if [ -n "${LIVE_PARAKEET_SOURCE:-}" ]; then
+if [ "${LIVE_PACKAGE:-full}" = lite ]; then
+    # Do not inherit the previous offline build's generated resources.
+    model_dir="${APP_DIR}/Contents/Resources/BundledModels/parakeet-tdt-0.6b-v3"
+    if [ -d "$model_dir" ]; then
+        mv "$model_dir" "$(mktemp -d "${DERIVED_DATA}/previous-model.XXXXXX")/"
+    fi
+elif [ -n "${LIVE_PARAKEET_SOURCE:-}" ]; then
     dest="${APP_DIR}/Contents/Resources/BundledModels/parakeet-tdt-0.6b-v3"
     mkdir -p "$dest"
     rsync -a --delete "$LIVE_PARAKEET_SOURCE/" "$dest/"
@@ -207,6 +213,7 @@ if [ -n "${LIVE_PILOT_SOURCE:-}" ]; then
         full) modules+=(parakeet-ultra qwen2.5-1.5b-instruct-q4_k_m.gguf) ;;
         web) modules+=(qwen2.5-1.5b-instruct-q4_k_m.gguf) ;;
         update) ;;
+        lite) modules=(silero-vad) ;;
         *) echo "Unknown package" >&2; exit 1 ;;
     esac
     # Rebuild the generated directory from scratch when switching packages.
@@ -217,6 +224,7 @@ if [ -n "${LIVE_PILOT_SOURCE:-}" ]; then
     case "${LIVE_PACKAGE:-full}" in
         web) touch "$pilot_dest/WebInstall" ;;
         update) touch "$pilot_dest/CompactUpdate" ;;
+        lite) touch "$pilot_dest/LiteInstall" ;;
     esac
     for name in "${modules[@]}"; do
         test -e "$LIVE_PILOT_SOURCE/$name" || exit 1

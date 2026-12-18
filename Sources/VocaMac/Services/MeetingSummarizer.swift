@@ -42,7 +42,8 @@ struct MeetingSummarizer: Sendable {
            let summary = await summarizeWithModel(model, lines: lines) {
             return summary
         }
-        if model is AppleIntelligenceMeetingModel, !Task.isCancelled,
+        if model is AppleIntelligenceMeetingModel, UserDefaults.standard.bool(forKey: MeetingLocalNotes.useQwenKey),
+           !Task.isCancelled,
            let fallback = await MeetingLocalNotes.summarize(lines) { return fallback }
         return Self.extract(lines, limit: maximumItemsPerSection)
     }
@@ -186,6 +187,8 @@ struct MeetingSummarizer: Sendable {
     /// can't state anything the transcript doesn't.
     static func extract(_ lines: [MeetingTranscriptLine], limit: Int = 12) -> MeetingSummary {
         var summary = MeetingSummary(source: .extractive)
+        let highlights = MeetingHighlights.select(lines)
+        if !highlights.isEmpty { summary.highlights = highlights }
         for line in lines where line.includedInNotes {
             for sentence in sentences(line.text) {
                 guard let section = classify(sentence) else { continue }

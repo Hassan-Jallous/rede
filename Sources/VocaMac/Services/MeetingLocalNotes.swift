@@ -3,6 +3,7 @@ import Foundation
 /// Qwen only selects source sentence IDs. The text, time and speaker of
 /// every item come from the original meeting, never from generated prose.
 enum MeetingLocalNotes {
+    static let useQwenKey = "rede.meetings.useQwen"
     static let kind = CleanupModelKind.qwen25_1_5b_q4_k_m
     static let instructions = """
     You are a meeting editor. The input contains German sentences, one per line, each prefixed with an integer.

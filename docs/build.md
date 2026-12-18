@@ -16,17 +16,16 @@ Das interne Build-Produkt heißt aus Kompatibilitätsgründen `VocaMac.app`. Die
 
 Für den reinen Quellcode werden keine Kundendaten oder Modellgewichte benötigt. Die Gewichte sind unter eigenen Lizenzen verfügbar. Siehe [Modellnachweise](../Lizenzen/Modelle.txt).
 
-Diese Variablen verweisen auf die mitgelieferten Modellordner einer entpackten Rede-Erstinstallation. Die Dateien bleiben außerhalb des Git-Repositories.
+Diese Variablen verweisen auf die Modellordner einer entpackten kompakten Rede-Installation. Die Dateien bleiben außerhalb des Git-Repositories.
 
 ```sh
 RES="/Applications/Rede.app/Contents/Resources"
-export LIVE_PARAKEET_SOURCE="$RES/BundledModels/parakeet-tdt-0.6b-v3"
 export LIVE_DIARIZER_SOURCE="$RES/BundledModels/speaker-diarization"
 export LIVE_PILOT_SOURCE="$RES/PilotModels"
-LIVE_PACKAGE=web VOCAMAC_KEEP_RUNNING=1 APP_VERSION=1.4.0 ./scripts/build.sh release
+LIVE_PACKAGE=lite VOCAMAC_KEEP_RUNNING=1 APP_VERSION=1.4.1 ./scripts/build.sh release
 ```
 
-`web` enthält Parakeet v3, CTC, Silero, Sprecheranalyse und Qwen. `update` setzt bei Qwen eine vorherige Ersteinrichtung voraus. `full` benötigt zusätzlich die Gewichte von Parakeet Ultra. Öffentliche Update-Releases sollen eine funktionsfähige Erstinstallation bleiben oder klar auf das Erstinstallationspaket verweisen.
+`lite` liefert nur Silero und die Sprechererkennung mit. Die Gewichte für die Transkription bleiben im lokalen FluidAudio-Ordner. Für größere Offline-Builds wird `LIVE_PARAKEET_SOURCE` zusätzlich auf die entpackten Parakeet-v3-Gewichte gesetzt. `web` enthält Parakeet v3, CTC, Silero, Sprecheranalyse und Qwen. `update` setzt bei Qwen eine vorherige Ersteinrichtung voraus. `full` benötigt zusätzlich die Gewichte von Parakeet Ultra. Öffentliche Update-Releases sollen eine funktionsfähige Erstinstallation bleiben oder klar auf das Erstinstallationspaket verweisen.
 
 ## Veröffentlichung und Update-Vertrauen
 
@@ -39,7 +38,7 @@ Anmeldeinformationen, Signaturschlüssel, persönliche Einstellungen und Aufnahm
 Als Maintainer zuerst die mit `LIVE_UPDATE_CHANNEL=true` gebaute App über die Developer-ID-Verteilung in Xcode notarisiert exportieren und die DMG mit `Rede.app`, einem Link auf Programme, der Kurzanleitung und dem zum Tag passenden Quellcode erzeugen. Den geprüften Commit ins Repository pushen. Release Notes und DMG außerhalb des Arbeitsverzeichnisses ablegen.
 
 ```sh
-scripts/publish-rede.sh 1.4.0 /Pfad/Rede-1.4.0-arm64.dmg /Pfad/notes.md
+scripts/publish-rede.sh 1.4.1 /Pfad/Rede-1.4.1-arm64.dmg /Pfad/notes.md
 ```
 
 Dieser Befehl veröffentlicht das Release. Er prüft die Notarisierung und die SHA-256-Prüfsumme, bevor er den Entwurf als neueste Version freigibt. Ohne Zugriff auf die Signierung und das GitHub-Repository ist keine Veröffentlichung möglich.

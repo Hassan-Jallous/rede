@@ -1288,7 +1288,7 @@ final class AppState: ObservableObject {
             guard let self else { return false }
             return self.isRecording || self.appStatus == .recording || self.appStatus == .processing
                 || self.isLoadingModelForRecording || self.isStartingAudio || self.isTeachingWord
-                || MeetingActivity.isRecording || MeetingCoordinator.shared.hasPendingJobs
+                || MeetingActivity.isRecording || MeetingCoordinator.shared.hasPendingJobs || self.hasModelTransfer
         }
 
         // The update checker's changes are not forwarded: the views that show

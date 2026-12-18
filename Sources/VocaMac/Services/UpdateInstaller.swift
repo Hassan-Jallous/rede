@@ -175,6 +175,11 @@ struct UpdateInstaller: Sendable {
                 throw error
             }
         }
+        // Preserve a bundled v3 before replacing an older offline edition.
+        if bundleIdentifier == LiveReleaseChannel.bundleID,
+           let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            LegacySpeechCache.reuseIfAvailable(support: support, candidates: [runningAppURL])
+        }
         return StagedUpdate(stagedAppURL: staged, version: version)
     }
 
