@@ -4,7 +4,7 @@
 
 **Lokale Diktate und Gesprächsnotizen für Macs mit Apple Silicon.** Halte die rechte Optionstaste gedrückt, sprich und lass die Taste los. Rede fügt den Text in das aktive Eingabefeld ein.
 
-[Neueste Version für den Mac](https://github.com/Hassan-Jallous/rede/releases/latest) · [Fehler melden](https://github.com/Hassan-Jallous/rede/issues) · [Selbst bauen](docs/build.md)
+**[Rede für Mac herunterladen](https://github.com/Hassan-Jallous/rede/releases/latest/download/Rede.dmg)** · [Versionshinweise](https://github.com/Hassan-Jallous/rede/releases/latest) · [Fehler melden](https://github.com/Hassan-Jallous/rede/issues) · [Selbst bauen](docs/build.md)
 
 Rede wird von **Hassan Jallous · Cortex Made LLC** als eigenständiger Fork von [VocaMac](https://github.com/VocaHQ/vocamac) mit Komponenten von [WisprDuck](https://github.com/kalepail/wispr-duck) gepflegt. Es besteht keine Verbindung zu anderen gleichnamigen Apps.
 
@@ -12,9 +12,21 @@ Rede wird von **Hassan Jallous · Cortex Made LLC** als eigenständiger Fork von
 
 ## Installation
 
-1. Lade die Datei mit der Endung `arm64.dmg` unter Releases. Ziehe **Rede** nach **Programme** und öffne die App dort. Für die automatische Sprechertrennung brauchst du macOS 15 oder neuer.
-2. Erlaube Mikrofon, Bedienungshilfen und Eingabeüberwachung. Systemaudio wird für die Musikabsenkung und den Ton der Gegenseite benötigt.
-3. Wähle Deutsch und Parakeet v3. Bei einer neuen Installation ist zunächst eine Internetverbindung für das Sprachmodell nötig (Parakeet v3, ca. 483 MB). Das Modell liegt dann getrennt von der App im lokalen Cache. Bei normalen Updates bleibt es dort. Die Sprecheranalyse und Stilleerkennung stecken in der App. Probiere das Diktieren zunächst in einer leeren Notiz aus.
+Für Macs mit Apple Silicon ab macOS 14.2. Die automatische Sprechertrennung benötigt macOS 15 oder neuer.
+
+1. [Rede.dmg herunterladen](https://github.com/Hassan-Jallous/rede/releases/latest/download/Rede.dmg) und öffnen. Ziehe **Rede** nach **Programme** und öffne die App dort.
+2. Gib Mikrofon, Bedienungshilfen und Eingabeüberwachung frei, wenn macOS danach fragt. Für die Musikabsenkung und die Gegenseite bei Gesprächen erlaube auch Systemaudio.
+3. Lass **Deutsch** und **Parakeet v3** ausgewählt. Beim ersten Start lädt Rede das Sprachmodell einmalig über das Internet (ca. 483 MB). Es bleibt bei Updates auf dem Mac.
+4. Öffne eine leere Notiz. Halte die rechte **⌥**-Taste gedrückt, sprich und lass sie los. Der Text sollte in der Notiz erscheinen.
+
+<details>
+<summary>Mit Claude Code auf dem Mac installieren</summary>
+
+Kopiere diesen Auftrag in eine lokale Sitzung von Claude Code. Bestätige die macOS-Freigaben selbst.
+
+> Installiere Rede von https://github.com/Hassan-Jallous/rede/releases/latest/download/Rede.dmg auf meinem Mac. Prüfe vor dem Start die Apple-Notarisierung und die Signatur von Cortex Made LLC (Team-ID 29GTMLPS48). Bei einem Fehler bitte stoppen. Öffne Rede aus Programme und führe mich durch die Freigaben und einen Test auf Deutsch mit Parakeet v3. Lass vorhandene Daten und die Sicherheitseinstellungen unverändert.
+
+</details>
 
 **Umstieg von VocaMac Live 1.3.3.3 und älter.** Beende die alte App und öffne Rede. Entferne die alte App aus den Anmeldeobjekten, falls dort noch ein alter Eintrag steht. Lass VocaMac Live in Programme liegen, bis Rede zum ersten Mal gestartet ist. Dann kann Rede die vorhandene Version von Parakeet v3 nach Prüfung übernehmen. Rede verwendet dieselbe lokale App-Kennung und denselben Datenordner. Starte nur eine Kopie. macOS kann bei einem Wechsel der Signatur erneut nach Berechtigungen fragen.
 

@@ -42,3 +42,5 @@ scripts/publish-rede.sh 1.4.1 /Pfad/Rede-1.4.1-arm64.dmg /Pfad/notes.md
 ```
 
 Dieser Befehl veröffentlicht das Release. Er prüft die Notarisierung und die SHA-256-Prüfsumme, bevor er den Entwurf als neueste Version freigibt. Ohne Zugriff auf die Signierung und das GitHub-Repository ist keine Veröffentlichung möglich.
+
+Der Direktlink `https://github.com/Hassan-Jallous/rede/releases/latest/download/Rede.dmg` benötigt bei jeder Version die Datei `Rede.dmg`. Das Skript veröffentlicht dasselbe Image zusätzlich unter dem versionierten Namen für den Update-Check und prüft beide SHA-256-Werte.

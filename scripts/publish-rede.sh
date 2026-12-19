@@ -30,10 +30,16 @@ tag="v$version"
 asset="$(basename "$file")"
 checksum="$(shasum -a 256 "$file" | cut -d' ' -f1)"
 printf '%s  %s\n' "$checksum" "$asset" > "$out/$asset.sha256"
+# The in-app updater requires the versioned name. Keep a second, identical
+# download at releases/latest/download/Rede.dmg for first-time installs.
+trap 'rm -f "$out/Rede.dmg"' EXIT
+cp "$file" "$out/Rede.dmg"
 gh release create "$tag" --repo "$repo" --target "$head" --draft --title "Rede $version" --notes-file "$notes"
-gh release upload "$tag" "$file" "$out/$asset.sha256" --repo "$repo"
+gh release upload "$tag" "$file" "$out/$asset.sha256" "$out/Rede.dmg#Rede für Mac herunterladen" --repo "$repo"
 rid="$(gh release view "$tag" --repo "$repo" --json databaseId --jq .databaseId)"
-remote="$(gh api "repos/$repo/releases/$rid" --jq ".assets[] | select(.name==\"$asset\") | .digest")"
-test "sha256:$checksum" = "$remote" || { echo "Digest mismatch. Release remains a draft."; exit 1; }
+for name in "$asset" Rede.dmg; do
+    remote="$(gh api "repos/$repo/releases/$rid" --jq ".assets[] | select(.name==\"$name\") | .digest")"
+    test "sha256:$checksum" = "$remote" || { echo "Digest mismatch for $name. Release remains a draft."; exit 1; }
+done
 gh release edit "$tag" --repo "$repo" --draft=false --latest
 gh release view "$tag" --repo "$repo" --json url --jq .url
