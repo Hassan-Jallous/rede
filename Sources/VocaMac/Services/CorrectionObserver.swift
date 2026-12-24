@@ -57,6 +57,9 @@ final class CorrectionObserver: CorrectionObserving {
     /// The field was swapped for the one now in focus. Accept it only if it
     /// shows the same text.
     private var rebinding = false
+    /// What the looks at the field found while waiting for a dictation to
+    /// appear. Counts only, for the log.
+    private var seen = (other: 0, empty: 0, unavailable: 0, moved: 0)
     private var wake: Task<Void, Never>?
     private var generation = UUID()
 
@@ -108,6 +111,7 @@ final class CorrectionObserver: CorrectionObserving {
         isKnown = delivery.isKnownWord
         pending = delivery
         deliveryStart = .now
+        seen = (0, 0, 0, 0)
         checkpoint()
     }
 
@@ -139,6 +143,15 @@ final class CorrectionObserver: CorrectionObserving {
     }
 
     private func apply(_ sample: CorrectionSample) {
+        if pending != nil {
+            switch sample {
+            case .value(let text, _):
+                if text.allSatisfy(\.isWhitespace) { seen.empty += 1 } else { seen.other += 1 }
+            case .unavailable: seen.unavailable += 1
+            case .moved: seen.moved += 1
+            case .left: break
+            }
+        }
         switch sample {
         case .left:
             finish("left")
@@ -201,7 +214,7 @@ final class CorrectionObserver: CorrectionObserving {
             } else {
                 pending = nil
                 let reason = lostSince == nil ? "text_not_found" : lostReason
-                VocaLogger.info(.dictionary, "Could not follow dictated text. reason=\(tag: reason)")
+                VocaLogger.info(.dictionary, "Could not follow dictated text. reason=\(tag: reason) other=\(seen.other) empty=\(seen.empty) unavailable=\(seen.unavailable) moved=\(seen.moved)")
                 if draft.isEmpty {
                     cancel()
                     return
@@ -236,7 +249,7 @@ final class CorrectionObserver: CorrectionObserving {
         let next = reason == "cleared" || (!completed.isEmpty && !["left", "switched", "app", "flush"].contains(reason))
             ? pending : nil
         if pending != nil, next == nil {
-            VocaLogger.info(.dictionary, "Could not follow dictated text. reason=\(tag: reason)")
+            VocaLogger.info(.dictionary, "Could not follow dictated text. reason=\(tag: reason) other=\(seen.other) empty=\(seen.empty) unavailable=\(seen.unavailable) moved=\(seen.moved)")
         }
         cancel()
         var fixes: [CorrectionLearner.Correction] = []

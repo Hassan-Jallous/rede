@@ -108,4 +108,20 @@ final class DockVisibilityCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(coordinator.openWindowCount, 0)
     }
+
+    func testActivatesAgainOnceThePolicyHasTakenEffect() async throws {
+        var activations = 0
+        let coordinator = DockVisibilityCoordinator(
+            hideDelay: 0, applyPolicy: { _ in }, activateIfNeeded: { activations += 1 }
+        )
+        coordinator.windowDidOpen()
+        XCTAssertEqual(activations, 0, "Not in the same turn: the policy is not in force yet")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(activations, 2)
+        coordinator.windowDidOpen()
+        coordinator.windowDidClose()
+        coordinator.windowDidClose()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(activations, 2, "Never pulls the app forward after its windows closed")
+    }
 }

@@ -109,7 +109,7 @@ struct MeetingCallPromptView: View {
                 systemImage: "waveform"
             )
             .font(.headline)
-            Text("Aufnehmen? Die Aufnahme beginnt erst, nachdem du die Einwilligung bestätigt hast.")
+            Text("Aufnehmen? Die Aufnahme beginnt erst, wenn du sie im nächsten Schritt startest.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -294,13 +294,22 @@ struct MeetingStartSheet: View {
     @ObservedObject var coordinator: MeetingCoordinator
     let didStart: (UUID) -> Void
 
-    @State private var consent = false
+    /// Ticked from the start; the reader can still take it back before recording.
+    @State private var consent = true
     @State private var sourceID = MeetingStartSheet.systemWideID
     @State private var apps: [MeetingCallCandidate] = []
     /// Nil follows the system default.
     @State private var pickedMicrophoneID: String?
     @State private var devices: [AudioDevice] = []
     @State private var error: String?
+    @State private var openChoice: Choice?
+
+    private enum Choice { case source, microphone }
+
+    /// Opening one list closes the other, so the sheet stays short.
+    private func openBinding(_ choice: Choice) -> Binding<Bool> {
+        Binding(get: { openChoice == choice }, set: { openChoice = $0 ? choice : nil })
+    }
 
     static let systemWideID = "system-wide"
 
@@ -315,31 +324,27 @@ struct MeetingStartSheet: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Divider()
-            LabeledContent("Gegenseite") {
-                Picker("Gegenseite", selection: $sourceID) {
-                    ForEach(apps, id: \.bundleID) { app in
-                        Text("Nur \(app.appName)").tag(app.bundleID)
-                    }
-                    Text("Gesamter Systemton").tag(Self.systemWideID)
-                }.labelsHidden()
-            }
+            MeetingChoice(
+                title: "Gegenseite", selection: $sourceID,
+                options: apps.map { .init(value: $0.bundleID, title: "Nur \($0.appName)") }
+                    + [.init(value: Self.systemWideID, title: "Gesamter Systemton")],
+                isOpen: openBinding(.source)
+            )
             Text(sourceID == Self.systemWideID
                  ? "Nimmt alles auf, was dieser Mac abspielt, auch Musik und Hinweistöne. Rede selbst ist ausgenommen."
                  : "Nimmt den Ton dieser App auf, bei Browsern auch andere hörbare Tabs.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            LabeledContent("Mikrofon") {
-                if devices.isEmpty {
-                    Text("Kein Mikrofon gefunden").foregroundStyle(.secondary)
-                } else {
-                    Picker("Mikrofon", selection: $pickedMicrophoneID) {
-                        Text(automaticMicrophone.map { "Automatisch (\($0.name))" } ?? "Automatisch").tag(String?.none)
-                        Divider()
-                        ForEach(devices) { device in
-                            Text(device.name).tag(Optional(device.id))
-                        }
-                    }.labelsHidden()
-                }
+                .fixedSize(horizontal: false, vertical: true)
+            if devices.isEmpty {
+                LabeledContent("Mikrofon") { Text("Kein Mikrofon gefunden").foregroundStyle(.secondary) }
+            } else {
+                MeetingChoice(
+                    title: "Mikrofon", selection: $pickedMicrophoneID,
+                    options: [.init(value: nil, title: automaticMicrophone.map { "Automatisch (\($0.name))" } ?? "Automatisch")]
+                        + devices.map { .init(value: $0.id, title: $0.name) },
+                    isOpen: openBinding(.microphone)
+                )
             }
             if pickedMicrophoneID == nil, !devices.isEmpty {
                 Text("Nutzt das Mikrofon, das dein Mac gerade verwendet, zum Beispiel deine AirPods. Wechselt auch während der Aufnahme mit.")
@@ -420,6 +425,81 @@ struct MeetingStartSheet: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// A dropdown that unfolds inside the sheet. It needs no system menu: those
+/// can stay shut while a menu bar app is still becoming a regular one.
+struct MeetingChoice<Value: Hashable>: View {
+    struct Option {
+        let value: Value
+        let title: String
+    }
+
+    let title: String
+    @Binding var selection: Value
+    let options: [Option]
+    @Binding var isOpen: Bool
+
+    private var selectedTitle: String { options.first { $0.value == selection }?.title ?? "Bitte wählen" }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(title).frame(width: 78, alignment: .leading).padding(.top, 6)
+            VStack(spacing: 0) {
+                row(selectedTitle, systemImage: isOpen ? "chevron.up" : "chevron.down", isChecked: false) { isOpen.toggle() }
+                    .accessibilityLabel(title)
+                    .accessibilityValue(selectedTitle)
+                    .accessibilityHint(isOpen ? "Schließt die Auswahl" : "Öffnet die Auswahl")
+                if isOpen {
+                    Divider()
+                    ForEach(options, id: \.value) { option in
+                        row(option.title, systemImage: nil, isChecked: option.value == selection) {
+                            selection = option.value
+                            isOpen = false
+                        }
+                        .accessibilityAddTraits(option.value == selection ? .isSelected : [])
+                    }
+                }
+            }
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color(nsColor: .separatorColor)))
+        }
+    }
+
+    private func row(
+        _ text: String, systemImage: String?, isChecked: Bool, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if systemImage == nil {
+                    Image(systemName: "checkmark").font(.caption.weight(.semibold))
+                        .foregroundStyle(VocaDesign.accent).opacity(isChecked ? 1 : 0)
+                }
+                Text(text).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                if let systemImage {
+                    Image(systemName: systemImage).font(.caption.weight(.semibold)).foregroundStyle(VocaDesign.accent)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MeetingChoiceRowStyle())
+    }
+}
+
+private struct MeetingChoiceRowStyle: ButtonStyle {
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(VocaDesign.accent.opacity(configuration.isPressed ? 0.22 : isHovered ? 0.11 : 0))
+            )
+            .onHover { isHovered = $0 }
     }
 }
 

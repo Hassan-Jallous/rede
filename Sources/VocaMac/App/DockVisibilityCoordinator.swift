@@ -28,13 +28,19 @@ final class DockVisibilityCoordinator {
     /// Grace period before hiding the Dock icon, so a window closing as
     /// another opens does not make the icon flicker.
     private let hideDelay: TimeInterval
+    private let activateIfNeeded: @MainActor () -> Void
 
     init(
         hideDelay: TimeInterval = 0.5,
         applyPolicy: @escaping @MainActor (NSApplication.ActivationPolicy) -> Void = { policy in
             NSApp.setActivationPolicy(policy)
+        },
+        activateIfNeeded: @escaping @MainActor () -> Void = {
+            guard NSApp?.isActive == false else { return }
+            NSApp.activate(ignoringOtherApps: true)
         }
     ) {
+        self.activateIfNeeded = activateIfNeeded
         self.hideDelay = hideDelay
         self.applyPolicy = applyPolicy
     }
@@ -43,6 +49,15 @@ final class DockVisibilityCoordinator {
     func windowDidOpen() {
         openWindowCount += 1
         applyPolicy(.regular)
+        // macOS applies the policy on a later turn of the run loop. Until
+        // then activating has no lasting effect: the window looks ready, but
+        // its controls and menus do not respond properly.
+        for delay in [0.05, 0.3] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.openWindowCount > 0 else { return }
+                self.activateIfNeeded()
+            }
+        }
     }
 
     /// Register a window that has closed. The Dock icon is hidden only when
