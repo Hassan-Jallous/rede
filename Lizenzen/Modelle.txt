@@ -1,4 +1,4 @@
-Rede 1.4.2 · Fork von VocaMac / Apple Silicon
+Rede 1.4.3 · Fork von VocaMac / Apple Silicon
 VocaMac, VocaHQ · https://github.com/VocaHQ/vocamac · AGPL-3.0 (siehe LICENSE)
 Geändert am 19.12.2026. Lokale Auslieferung, Diktat, Audioabsenkung,
 Korrekturen, Diagnose, Meetings, Sprecheranalyse und Modellinstallation.

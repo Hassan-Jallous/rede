@@ -134,6 +134,7 @@ struct MeetingsView: View {
     @ObservedObject var manager: MeetingsWindowManager
     @State private var selection: UUID?
     @State private var startSheet: MeetingStartRequest?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 0) {
@@ -149,11 +150,9 @@ struct MeetingsView: View {
                 } label: {
                     Label("Neues Meeting", systemImage: "plus")
                         .font(.system(size: 13, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .frame(maxWidth: .infinity, minHeight: 36)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.white)
-                .background(Color(nsColor: VocaPalette.teal), in: Capsule())
+                .buttonStyle(MeetingNewButtonStyle())
                 .disabled(appState.isRecording || coordinator.isRecording || appState.isTranscribing)
                 .opacity(appState.isRecording || coordinator.isRecording || appState.isTranscribing ? 0.45 : 1)
                 .padding(.horizontal, 15)
@@ -185,6 +184,7 @@ struct MeetingsView: View {
                     }
                     .padding(16)
                     .background(VocaDesign.canvas)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                     Divider()
                 }
                 if !appState.meetingModelIsLocal {
@@ -200,6 +200,8 @@ struct MeetingsView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .animation(.easeOut(duration: 0.28), value: coordinator.active?.id)
+            .clipped()
         }
         .background(VocaDesign.surface)
         .tint(VocaDesign.accent)
@@ -304,78 +306,187 @@ struct MeetingStartSheet: View {
     @State private var error: String?
     @State private var openChoice: Choice?
 
-    private enum Choice { case source, microphone }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Opening one list closes the other, so the sheet stays short.
-    private func openBinding(_ choice: Choice) -> Binding<Bool> {
-        Binding(get: { openChoice == choice }, set: { openChoice = $0 ? choice : nil })
+    private enum Choice: Hashable { case source, microphone }
+
+    /// Where each field sits, so its list can float right beside it.
+    private struct FieldFrames: SwiftUI.PreferenceKey {
+        static let defaultValue: [Choice: Anchor<CGRect>] = [:]
+        static func reduce(value: inout [Choice: Anchor<CGRect>], nextValue: () -> [Choice: Anchor<CGRect>]) {
+            value.merge(nextValue()) { $1 }
+        }
     }
+
+    /// The microphone row that follows the system default.
+    private static let automaticID = "automatic"
 
     static let systemWideID = "system-wide"
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                BrandLogoView(size: 31)
-                Text("Meeting aufnehmen").font(VocaDesign.display(23))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                BrandLogoView(size: 34)
+                Text("Meeting aufnehmen").font(VocaDesign.display(25))
             }
             Text("Audio und Notizen bleiben auf diesem Mac. Das Mikrofon kann auch leise Stimmen aufnehmen, selbst wenn du im Anruf stummgeschaltet bist.")
-                .font(.callout)
+                .font(.system(size: 13)).lineSpacing(2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Divider()
-            MeetingChoice(
-                title: "Gegenseite", selection: $sourceID,
-                options: apps.map { .init(value: $0.bundleID, title: "Nur \($0.appName)") }
-                    + [.init(value: Self.systemWideID, title: "Gesamter Systemton")],
-                isOpen: openBinding(.source)
-            )
-            Text(sourceID == Self.systemWideID
-                 ? "Nimmt alles auf, was dieser Mac abspielt, auch Musik und Hinweistöne. Rede selbst ist ausgenommen."
-                 : "Nimmt den Ton dieser App auf, bei Browsern auch andere hörbare Tabs.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if devices.isEmpty {
-                LabeledContent("Mikrofon") { Text("Kein Mikrofon gefunden").foregroundStyle(.secondary) }
-            } else {
-                MeetingChoice(
-                    title: "Mikrofon", selection: $pickedMicrophoneID,
-                    options: [.init(value: nil, title: automaticMicrophone.map { "Automatisch (\($0.name))" } ?? "Automatisch")]
-                        + devices.map { .init(value: $0.id, title: $0.name) },
-                    isOpen: openBinding(.microphone)
-                )
-            }
-            if pickedMicrophoneID == nil, !devices.isEmpty {
-                Text("Nutzt das Mikrofon, das dein Mac gerade verwendet, zum Beispiel deine AirPods. Wechselt auch während der Aufnahme mit.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Divider()
+                .padding(.top, 12)
+            field(.source, label: "Gegenseite", caption: sourceID == Self.systemWideID
+                ? "Nimmt alles auf, was dieser Mac abspielt, auch Musik und Hinweistöne. Rede selbst ist ausgenommen."
+                : "Nimmt den Ton dieser App auf, bei Browsern auch andere hörbare Tabs.")
+                .padding(.top, 24)
+            field(.microphone, label: "Mikrofon", caption: devices.isEmpty
+                ? "Kein Mikrofon gefunden. Aufgenommen wird nur die Gegenseite."
+                : pickedMicrophoneID == nil
+                    ? "Nutzt das Mikrofon, das dein Mac gerade verwendet, zum Beispiel deine AirPods. Wechselt auch während der Aufnahme mit."
+                    : "Nimmt dieses Mikrofon, solange es verbunden ist.")
+                .padding(.top, 14)
             Toggle("Alle Beteiligten haben der Aufnahme zugestimmt", isOn: $consent)
-                .toggleStyle(.checkbox)
+                .toggleStyle(MeetingCheckboxStyle())
+                .padding(.top, 18)
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .font(.system(size: 12))
                     .foregroundStyle(VocaDesign.warning)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
+                    .transition(.opacity)
             }
-            HStack {
+            HStack(spacing: 10) {
                 Spacer()
+                // While a list is open, Escape and Return belong to it.
                 Button("Abbrechen") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("Aufnahme starten") { start() }
-                    .buttonStyle(.borderedProminent).tint(VocaDesign.accent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!consent || appState.isRecording || appState.isTranscribing)
+                    .buttonStyle(MeetingSheetButtonStyle(isPrimary: false))
+                    .keyboardShortcut(openChoice == nil ? .cancelAction : nil)
+                Button { start() } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "record.circle").font(.system(size: 14, weight: .semibold))
+                        Text("Aufnahme starten")
+                    }
+                }
+                .buttonStyle(MeetingSheetButtonStyle(isPrimary: true))
+                .keyboardShortcut(openChoice == nil ? .defaultAction : nil)
+                .disabled(!consent || appState.isRecording || appState.isTranscribing)
             }
+            .padding(.top, 24)
         }
-        .padding(20)
-        .frame(width: 440)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .padding(26)
+        .frame(width: 468)
+        .overlayPreferenceValue(FieldFrames.self) { frames in
+            GeometryReader { proxy in floatingList(frames, in: proxy) }
+        }
+        .background(VocaDesign.canvas)
+        .tint(VocaDesign.accent)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: error)
         .onAppear(perform: load)
         .onReceive(NotificationCenter.default.publisher(for: .vocaAudioDevicesChanged)) { _ in loadDevices() }
+    }
+
+    // MARK: Choices
+
+    private func field(_ choice: Choice, label: String, caption: String) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(label).font(.system(size: 12.5, weight: .semibold))
+            MeetingChoiceField(
+                label: label, placeholder: choice == .microphone ? "Kein Mikrofon gefunden" : "Bitte wählen",
+                selected: options(choice).first { $0.id == selectedID(choice) },
+                isOpen: openChoice == choice
+            ) { setOpen(openChoice == choice ? nil : choice) }
+                .disabled(options(choice).isEmpty)
+                .anchorPreference(key: FieldFrames.self, value: .bounds) { [choice: $0] }
+            // Room for two lines, so choosing never makes the sheet jump.
+            Text(caption)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 30, alignment: .topLeading)
+                .contentTransition(.opacity)
+                .animation(.easeOut(duration: 0.2), value: caption)
+        }
+    }
+
+    @ViewBuilder
+    private func floatingList(_ frames: [Choice: Anchor<CGRect>], in proxy: GeometryProxy) -> some View {
+        ZStack(alignment: .topLeading) {
+            if openChoice != nil {
+                // A click anywhere else closes the list and does nothing more.
+                Button { setOpen(nil) } label: {
+                    Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .accessibilityHidden(true)
+            }
+            if let choice = openChoice, let anchor = frames[choice] {
+                let frame = proxy[anchor]
+                let options = options(choice)
+                let place = MeetingChoicePlacement(field: frame, container: proxy.size.height, rows: options.count)
+                MeetingChoiceList(
+                    label: choice == .source ? "Gegenseite" : "Mikrofon", options: options, selectedID: selectedID(choice),
+                    choose: { select($0, for: choice) }, close: { setOpen(nil) }
+                )
+                .frame(width: frame.width, height: place.height)
+                .transition(listTransition(place, field: frame))
+                .offset(x: frame.minX, y: place.y)
+                .id(choice)
+            }
+        }
+    }
+
+    /// The list grows out of the edge it shares with its field. The scale
+    /// applies around the list after `offset` moved it, so the anchor is
+    /// given in the list's own size, measured from where it started.
+    private func listTransition(_ place: MeetingChoicePlacement, field: CGRect) -> AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        let opensUp = place.opensUp
+        let anchor = UnitPoint(
+            x: field.midX / max(1, field.width),
+            y: (place.y + (opensUp ? place.height : 0)) / max(1, place.height)
+        )
+        return .asymmetric(
+            insertion: .scale(scale: 0.94, anchor: anchor).combined(with: .offset(y: opensUp ? 8 : -8))
+                // Opaque early, so the text below never shows through for long.
+                .combined(with: .opacity.animation(.easeOut(duration: 0.09))),
+            removal: .scale(scale: 0.98, anchor: anchor).combined(with: .opacity)
+        )
+    }
+
+    private func setOpen(_ choice: Choice?) {
+        withAnimation(choice == nil ? MeetingMotion.close(reduced: reduceMotion) : MeetingMotion.open(reduced: reduceMotion)) {
+            openChoice = choice
+        }
+    }
+
+    private func options(_ choice: Choice) -> [MeetingChoiceOption] {
+        switch choice {
+        case .source:
+            return apps.map {
+                MeetingChoiceOption(id: $0.bundleID, title: "Nur \($0.appName)", icon: .app(bundleID: $0.bundleID))
+            } + [MeetingChoiceOption(id: Self.systemWideID, title: "Gesamter Systemton", icon: .symbol("speaker.wave.2.fill"))]
+        case .microphone:
+            guard let automatic = automaticMicrophone else { return [] }
+            return [MeetingChoiceOption(
+                id: Self.automaticID, title: "Automatisch", detail: automatic.name,
+                icon: .symbol(MeetingChoiceIcon.symbol(for: automatic))
+            )] + devices.map {
+                MeetingChoiceOption(id: $0.id, title: $0.name, icon: .symbol(MeetingChoiceIcon.symbol(for: $0)))
+            }
+        }
+    }
+
+    private func selectedID(_ choice: Choice) -> String {
+        choice == .source ? sourceID : pickedMicrophoneID ?? Self.automaticID
+    }
+
+    private func select(_ id: String, for choice: Choice) {
+        switch choice {
+        case .source: sourceID = id
+        case .microphone: pickedMicrophoneID = id == Self.automaticID ? nil : id
+        }
+        setOpen(nil)
     }
 
     private var automaticMicrophone: AudioDevice? {
@@ -428,81 +539,6 @@ struct MeetingStartSheet: View {
     }
 }
 
-/// A dropdown that unfolds inside the sheet. It needs no system menu: those
-/// can stay shut while a menu bar app is still becoming a regular one.
-struct MeetingChoice<Value: Hashable>: View {
-    struct Option {
-        let value: Value
-        let title: String
-    }
-
-    let title: String
-    @Binding var selection: Value
-    let options: [Option]
-    @Binding var isOpen: Bool
-
-    private var selectedTitle: String { options.first { $0.value == selection }?.title ?? "Bitte wählen" }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text(title).frame(width: 78, alignment: .leading).padding(.top, 6)
-            VStack(spacing: 0) {
-                row(selectedTitle, systemImage: isOpen ? "chevron.up" : "chevron.down", isChecked: false) { isOpen.toggle() }
-                    .accessibilityLabel(title)
-                    .accessibilityValue(selectedTitle)
-                    .accessibilityHint(isOpen ? "Schließt die Auswahl" : "Öffnet die Auswahl")
-                if isOpen {
-                    Divider()
-                    ForEach(options, id: \.value) { option in
-                        row(option.title, systemImage: nil, isChecked: option.value == selection) {
-                            selection = option.value
-                            isOpen = false
-                        }
-                        .accessibilityAddTraits(option.value == selection ? .isSelected : [])
-                    }
-                }
-            }
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color(nsColor: .separatorColor)))
-        }
-    }
-
-    private func row(
-        _ text: String, systemImage: String?, isChecked: Bool, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                if systemImage == nil {
-                    Image(systemName: "checkmark").font(.caption.weight(.semibold))
-                        .foregroundStyle(VocaDesign.accent).opacity(isChecked ? 1 : 0)
-                }
-                Text(text).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 4)
-                if let systemImage {
-                    Image(systemName: systemImage).font(.caption.weight(.semibold)).foregroundStyle(VocaDesign.accent)
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(MeetingChoiceRowStyle())
-    }
-}
-
-private struct MeetingChoiceRowStyle: ButtonStyle {
-    @State private var isHovered = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(VocaDesign.accent.opacity(configuration.isPressed ? 0.22 : isHovered ? 0.11 : 0))
-            )
-            .onHover { isHovered = $0 }
-    }
-}
-
 // MARK: - List
 
 struct MeetingListView: View {
@@ -534,7 +570,7 @@ struct MeetingListView: View {
                             .background(current ? VocaDesign.accent.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 10))
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(MeetingRowStyle())
                         .accessibilityAddTraits(current ? .isSelected : [])
                     }
                 }.padding(.horizontal, 8)
