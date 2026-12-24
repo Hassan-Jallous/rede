@@ -519,6 +519,13 @@ enum SettingsSearchIndex {
             keywords: ["duck", "mute", "music", "volume", "quiet", "lower", "playback", "youtube", "other audio"]
         ),
         SettingsSearchEntry(
+            id: "playback-level",
+            page: .audio,
+            title: "Musik beim Diktieren absenken",
+            subtitle: "Lautstärke in Prozent, während du sprichst",
+            keywords: ["musik", "lautstärke", "leiser", "absenken", "prozent", "youtube", "browser", "music", "volume", "duck", "lower"]
+        ),
+        SettingsSearchEntry(
             id: "spotify-pause",
             page: .audio,
             title: "Spotify while dictating",

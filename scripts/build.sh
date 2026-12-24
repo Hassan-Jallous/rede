@@ -8,7 +8,7 @@
 # 3. Signs and checks continuity with the installed VocaMac Live release.
 #
 # Environment variables:
-#   APP_VERSION         — Version string to embed in Info.plist. Defaults to 1.4.1.
+#   APP_VERSION         — Version string to embed in Info.plist. Defaults to 1.4.2.
 #                         Set by CI for nightly builds (e.g., 1.3.2-nightly.20260512+abc1234).
 #   VOCAMAC_KEEP_RUNNING — Set to 1 for isolated validation without stopping the installed app.
 #   CODE_SIGN_IDENTITY  — Signing identity to use. Defaults to auto-detect
@@ -34,7 +34,7 @@ BUNDLE_ID="local.vocamac.live"
 APP_NAME="VocaMac"
 APP_DIR="${APP_NAME}.app"
 ENTITLEMENTS="VocaMac.entitlements"
-APP_VERSION="${APP_VERSION:-1.4.1}"
+APP_VERSION="${APP_VERSION:-1.4.2}"
 DERIVED_DATA=".xcode-build"
 # The llama.cpp framework's folder inside the bundle; see "Embed llama.cpp".
 FRAMEWORKS_SUBDIR="lib"

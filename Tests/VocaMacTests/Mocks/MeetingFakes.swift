@@ -61,6 +61,24 @@ final class FakeMeetingBackend: MeetingCaptureBackend {
         return streams
     }
 
+    var switchFailures = 0
+    private(set) var switchedTo: [String] = []
+    var nextLocal: MeetingAudioRing?
+    var nextRate = 24_000.0
+    var rates: [MeetingSpeaker: Double] = [:]
+
+    func switchMicrophone(to device: AudioDevice) -> MeetingCaptureStreams.Stream? {
+        if switchFailures > 0 { switchFailures -= 1; return nil }
+        switchedTo.append(device.id)
+        let ring = nextLocal ?? MeetingAudioRing(capacity: 24_000 * 60)
+        nextLocal = ring
+        return .init(ring: ring, sampleRate: nextRate)
+    }
+
+    func currentStreams() -> [MeetingSpeaker: MeetingCaptureStreams.Stream] {
+        rates.reduce(into: [:]) { $0[$1.key] = .init(ring: $1.key == .local ? nextLocal ?? local : remote, sampleRate: $1.value) }
+    }
+
     func stop() { stopCount += 1 }
 }
 

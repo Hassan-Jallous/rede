@@ -57,6 +57,25 @@ final class MeetingRecordingSession: @unchecked Sendable {
         }
     }
 
+    /// Continues one track from another ring or at another rate.
+    func replaceSource(of speaker: MeetingSpeaker, ring: MeetingAudioRing, sourceRate: Double) -> MeetingDrainUpdate {
+        queue.sync {
+            var update = MeetingDrainUpdate()
+            guard !failed, let pipeline = pipelines.first(where: { $0.speaker == speaker }) else { return update }
+            let oldRate = Double(max(1, pipeline.sourceRate))
+            do {
+                let report = try pipeline.replaceSource(ring: ring, sourceRate: sourceRate)
+                update.closed = report.closedSegments.map { MeetingClosedSegment(speaker: speaker, segment: $0) }
+                if report.droppedFrames > 0 { update.droppedSeconds[speaker] = Double(report.droppedFrames) / oldRate }
+            } catch {
+                failed = true
+                update.error = "Die Aufnahme konnte nicht gespeichert werden. Ist der Speicher voll?"
+                VocaLogger.error(.audioEngine, "Meeting segment write failed")
+            }
+            return update
+        }
+    }
+
     /// Stops the timer, writes everything left and closes the files.
     /// Call after the audio sources stopped.
     func finish() -> MeetingDrainUpdate {

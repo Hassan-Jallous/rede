@@ -31,6 +31,15 @@ enum MeetingCaptureError: LocalizedError, Equatable {
 final class MeetingAudioSource {
     let ring: MeetingAudioRing
     private(set) var sampleRate: Double = 48_000
+
+    /// The rate the device runs at now. AirPods change it when a call opens
+    /// their microphone.
+    var currentRate: Double? {
+        let device = aggregateID != AudioObjectID(kAudioObjectUnknown) ? aggregateID : deviceID
+        guard isRunning, device != AudioObjectID(kAudioObjectUnknown),
+              let rate = try? Self.streamFormat(of: device).mSampleRate, rate > 0 else { return nil }
+        return rate
+    }
     private var deviceID = AudioObjectID(kAudioObjectUnknown)
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
@@ -210,6 +219,24 @@ final class CoreAudioMeetingBackend: MeetingCaptureBackend {
         return streams
     }
 
+    /// The new device starts before the old one stops, so a device that
+    /// refuses to start costs nothing.
+    func switchMicrophone(to device: AudioDevice) -> MeetingCaptureStreams.Stream? {
+        guard let deviceID = MeetingMicrophone.deviceID(forUID: device.id) else { return nil }
+        let next = MeetingAudioSource(label: "local")
+        do { try next.startMicrophone(deviceID: deviceID) } catch { return nil }
+        microphone?.stop()
+        microphone = next
+        return .init(ring: next.ring, sampleRate: next.sampleRate)
+    }
+
+    func currentStreams() -> [MeetingSpeaker: MeetingCaptureStreams.Stream] {
+        var streams: [MeetingSpeaker: MeetingCaptureStreams.Stream] = [:]
+        if let microphone, let rate = microphone.currentRate { streams[.local] = .init(ring: microphone.ring, sampleRate: rate) }
+        if let tap, let rate = tap.currentRate { streams[.remote] = .init(ring: tap.ring, sampleRate: rate) }
+        return streams
+    }
+
     func stop() {
         microphone?.stop()
         tap?.stop()
@@ -235,14 +262,16 @@ enum MeetingCaptureStartError: LocalizedError, Equatable {
 // MARK: - Microphone choice
 
 enum MeetingMicrophone {
-    /// The microphone a meeting records: the one chosen in VocaMac when it
-    /// is connected, else the built-in microphone, else the system default.
+    /// The microphone a meeting records: the one picked for this meeting while
+    /// it is connected, else the system default. That is what the call itself
+    /// uses, and macOS moves it to AirPods as they connect. The dictation
+    /// microphone has no say: it is often fixed to the built-in one.
     /// With the lid closed the built-in microphone hears nothing, so another
     /// device wins when there is one.
-    static func choose(among devices: [AudioDevice], selectedID: String, lidClosed: Bool = false) -> AudioDevice? {
+    static func choose(among devices: [AudioDevice], pickedID: String?, lidClosed: Bool = false) -> AudioDevice? {
         let usable = lidClosed && devices.contains(where: { !$0.isBuiltIn }) ? devices.filter { !$0.isBuiltIn } : devices
-        if !selectedID.isEmpty, let selected = usable.first(where: { $0.id == selectedID }) { return selected }
-        return usable.first(where: \.isBuiltIn) ?? usable.first(where: \.isDefault) ?? usable.first
+        if let pickedID, let picked = devices.first(where: { $0.id == pickedID }) { return picked }
+        return usable.first(where: \.isDefault) ?? usable.first(where: \.isBuiltIn) ?? usable.first
     }
 
     /// The Core Audio device for a device UID.

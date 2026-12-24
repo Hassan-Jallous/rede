@@ -80,6 +80,89 @@ final class MeetingCoordinatorTests: XCTestCase {
         XCTAssertFalse(logs.contains(marker))
     }
 
+    private static let builtIn = AudioDevice(id: "builtin", name: "MacBook", isDefault: true, sampleRate: 48_000, channelCount: 1, isBuiltIn: true)
+    private static let airPods = AudioDevice(id: "airpods", name: "AirPods", isDefault: true, sampleRate: 24_000, channelCount: 1)
+
+    func testAirPodsPutInDuringTheMeetingTakeOver() async throws {
+        let backend = FakeMeetingBackend()
+        let coordinator = makeCoordinator(backend: backend)
+        coordinator.isLidClosed = { false }
+        coordinator.inputDevices = { [Self.airPods] }
+        try coordinator.start(scope: .systemWide, microphone: Self.builtIn)
+        let id = try XCTUnwrap(coordinator.active?.id)
+        backend.local.feed(MeetingSignal.speech(seconds: 2))
+        NotificationCenter.default.post(name: .vocaAudioDevicesChanged, object: nil)
+        XCTAssertEqual(backend.switchedTo, ["airpods"])
+        XCTAssertEqual(coordinator.active?.microphoneName, "AirPods")
+        NotificationCenter.default.post(name: .vocaAudioDevicesChanged, object: nil)
+        XCTAssertEqual(backend.switchedTo, ["airpods"], "No restart when nothing changed")
+        backend.nextLocal?.feed(MeetingSignal.speech(seconds: 3, rate: 24_000))
+        coordinator.stop()
+        let record = try XCTUnwrap(coordinator.record(id))
+        XCTAssertEqual(record.microphoneName, "AirPods")
+        XCTAssertEqual(record.durationSeconds, 5, accuracy: 0.05, "Both devices are on the track at the right speed")
+        NotificationCenter.default.post(name: .vocaAudioDevicesChanged, object: nil)
+        XCTAssertEqual(backend.switchedTo.count, 1, "Nothing starts after Stop")
+    }
+
+    func testPickedMicrophoneStaysUntilItIsGone() throws {
+        let backend = FakeMeetingBackend()
+        let coordinator = makeCoordinator(backend: backend)
+        coordinator.isLidClosed = { false }
+        coordinator.inputDevices = { [Self.airPods, Self.builtIn] }
+        try coordinator.start(scope: .systemWide, microphone: Self.builtIn, pickedMicrophoneID: "builtin")
+        coordinator.updateMicrophone()
+        XCTAssertTrue(backend.switchedTo.isEmpty)
+        coordinator.inputDevices = { [Self.airPods] }
+        coordinator.updateMicrophone()
+        XCTAssertEqual(backend.switchedTo, ["airpods"])
+        coordinator.stop()
+    }
+
+    func testMicrophoneThatNeedsAMomentIsTriedAgain() async throws {
+        let backend = FakeMeetingBackend()
+        backend.switchFailures = 1
+        let coordinator = makeCoordinator(backend: backend)
+        coordinator.isLidClosed = { false }
+        coordinator.inputDevices = { [Self.airPods] }
+        try coordinator.start(scope: .systemWide, microphone: Self.builtIn)
+        coordinator.updateMicrophone()
+        XCTAssertEqual(coordinator.active?.microphoneName, "MacBook")
+        try await Task.sleep(for: .milliseconds(1_400))
+        XCTAssertEqual(backend.switchedTo, ["airpods"])
+        coordinator.stop()
+    }
+
+    func testRateChangeKeepsTheTrackAtTheRightSpeed() throws {
+        let backend = FakeMeetingBackend()
+        let coordinator = makeCoordinator(backend: backend)
+        try coordinator.start(scope: .systemWide, microphone: Self.builtIn)
+        let id = try XCTUnwrap(coordinator.active?.id)
+        backend.remote.feed(MeetingSignal.speech(seconds: 2, rate: 48_000))
+        backend.rates = [.remote: 24_000]
+        coordinator.apply(MeetingDrainUpdate(), to: id)
+        backend.remote.feed(MeetingSignal.speech(seconds: 2, rate: 24_000))
+        coordinator.stop()
+        XCTAssertEqual(try XCTUnwrap(coordinator.record(id)).durationSeconds, 4, accuracy: 0.05)
+    }
+
+    func testSwitchFillsTheTimeWithoutAMicrophone() throws {
+        let folder = root.appendingPathComponent("track", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let first = MeetingAudioRing(capacity: 16_000 * 5), second = MeetingAudioRing(capacity: 24_000 * 5)
+        let pipeline = MeetingTrackPipeline(
+            speaker: .local, ring: first, sourceRate: 16_000, writer: MeetingTrackWriter(directory: folder, prefix: "local")
+        )
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        let second1 = UInt64(1_000_000_000 * Double(info.denom) / Double(info.numer))
+        MeetingSignal.speech(seconds: 1).withUnsafeBufferPointer { first.write(mono: $0, hostTime: second1 * 10) }
+        _ = try pipeline.replaceSource(ring: second, sourceRate: 24_000)
+        MeetingSignal.speech(seconds: 1, rate: 24_000).withUnsafeBufferPointer { second.write(mono: $0, hostTime: second1 * 14) }
+        let segments = try pipeline.finish().closedSegments
+        XCTAssertEqual(segments.reduce(0) { $0 + $1.durationSeconds }, 5, accuracy: 0.05)
+    }
+
     func testStartFailureLeavesNothingBehind() {
         let backend = FakeMeetingBackend()
         backend.startError = MeetingCaptureStartError.appNotPlaying("Zoom")
@@ -345,16 +428,18 @@ final class MeetingCallDetectorTests: XCTestCase {
 }
 
 final class MeetingHelpersTests: XCTestCase {
-    func testMicrophonePrefersTheSelectedThenBuiltInThenDefault() {
+    func testMicrophoneFollowsTheSystemDefaultUnlessPicked() {
         let builtIn = AudioDevice(id: "builtin", name: "MacBook Pro Microphone", isDefault: false, sampleRate: 48_000, channelCount: 3, isBuiltIn: true)
         let airPods = AudioDevice(id: "airpods", name: "AirPods", isDefault: true, sampleRate: 24_000, channelCount: 1)
-        XCTAssertEqual(MeetingMicrophone.choose(among: [airPods, builtIn], selectedID: "")?.id, "builtin")
-        XCTAssertEqual(MeetingMicrophone.choose(among: [airPods, builtIn], selectedID: "airpods")?.id, "airpods")
-        XCTAssertEqual(MeetingMicrophone.choose(among: [airPods], selectedID: "gone")?.id, "airpods")
-        XCTAssertNil(MeetingMicrophone.choose(among: [], selectedID: ""))
-        XCTAssertEqual(MeetingMicrophone.choose(among: [airPods, builtIn], selectedID: "builtin", lidClosed: true)?.id, "airpods",
+        XCTAssertEqual(MeetingMicrophone.choose(among: [builtIn, airPods], pickedID: nil)?.id, "airpods")
+        XCTAssertEqual(MeetingMicrophone.choose(among: [airPods, builtIn], pickedID: "builtin")?.id, "builtin")
+        XCTAssertEqual(MeetingMicrophone.choose(among: [builtIn], pickedID: "airpods")?.id, "builtin", "Picked AirPods were taken out")
+        XCTAssertNil(MeetingMicrophone.choose(among: [], pickedID: nil))
+        let silentDefault = AudioDevice(id: "builtin", name: "MacBook Pro Microphone", isDefault: true, sampleRate: 48_000, channelCount: 3, isBuiltIn: true)
+        let headset = AudioDevice(id: "airpods", name: "AirPods", isDefault: false, sampleRate: 24_000, channelCount: 1)
+        XCTAssertEqual(MeetingMicrophone.choose(among: [silentDefault, headset], pickedID: nil, lidClosed: true)?.id, "airpods",
                        "A closed lid silences the built-in microphone")
-        XCTAssertEqual(MeetingMicrophone.choose(among: [builtIn], selectedID: "", lidClosed: true)?.id, "builtin",
+        XCTAssertEqual(MeetingMicrophone.choose(among: [silentDefault], pickedID: nil, lidClosed: true)?.id, "builtin",
                        "With nothing else connected, the built-in microphone is still offered")
     }
 

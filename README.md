@@ -32,7 +32,7 @@ Kopiere diesen Auftrag in eine lokale Sitzung von Claude Code. Bestätige die ma
 
 ## Was sich gegenüber der Basis geändert hat
 
-- Kompakte Diktierblase und laufende Textvorschau. Die Musik wird während des Diktats standardmäßig auf 30 % der vorherigen Lautstärke abgesenkt.
+- Kompakte Diktierblase und laufende Textvorschau. Die Musik wird während des Diktats standardmäßig auf 30 % der vorherigen Lautstärke abgesenkt. Unter Settings → System stellst du die Lautstärke stufenlos von stumm bis 100 % ein.
 - Optionales Lernen von Korrekturen und Fachbegriffen, sofern die Ziel-App das Textfeld über die Bedienungshilfen lesbar macht.
 - **Meetings** speichert Mikrofon und Gegenseite getrennt. Sprecher lassen sich nachträglich zuordnen. Auf Macs mit weniger als 16 GB beginnt die Transkription nach dem Stopp.
 - Lokale Notizen mit anklickbaren Zeitangaben. Für den Kurzüberblick kann Rede wichtige Originalstellen ohne zusätzliches Sprachmodell auswählen. Wenn verfügbar, kann Apple Intelligence direkt auf dem Gerät formulieren. Qwen 2.5 1.5B (ca. 1,12 GB) ist eine optionale Alternative für die Auswahl der Originalstellen. Sprecherzuordnung, Zahlen und Aufgaben vor der Weitergabe prüfen.

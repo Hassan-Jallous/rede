@@ -8,7 +8,13 @@ import Combine
 
 enum CorrectionSample: Sendable {
     case value(String, caret: Int?)
+    /// The app did not answer in time. Worth another try.
     case unavailable
+    /// Focus is on something other than the field being followed. Chromium
+    /// apps report this for a moment while they rebuild their tree, so it is
+    /// a reason to look again, not to stop. The tag names the check for the log.
+    case moved(String)
+    /// Over for certain: another app is in front, or input is secure.
     case left
 }
 
@@ -16,6 +22,8 @@ enum CorrectionSample: Sendable {
 protocol CorrectionFieldReading: AnyObject {
     var signal: ((Bool) -> Void)? { get set }
     func sample() async -> CorrectionSample
+    /// Follow whichever field has focus now, from the next sample on.
+    func rebind()
     func stop()
 }
 
@@ -54,23 +62,29 @@ final class CorrectionField: CorrectionFieldReading {
         let reading = await reader.next()
         guard !stopped, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return .left }
         if let listener = reading.1 {
+            removeListener()
             self.listener = listener
             Self.recipients[ObjectIdentifier(listener.observer)] = { [weak self] notification in
-                let end = [
-                    kAXUIElementDestroyedNotification, kAXFocusedWindowChangedNotification,
-                    kAXSelectedRowsChangedNotification, kAXFocusedUIElementChangedNotification,
-                ].contains(notification)
-                self?.signal?(end)
+                // Focus and element notifications also arrive when a web
+                // editor redraws itself. The next sample decides. Notes
+                // reuses its editor, so only a new row there is final.
+                self?.signal?(notification == kAXSelectedRowsChangedNotification)
             }
             CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(listener.observer), .commonModes)
         }
         return reading.0
     }
 
+    func rebind() { reader.forget() }
+
     func stop() {
         stopped = true
         signal = nil
         subscriptions.removeAll()
+        removeListener()
+    }
+
+    private func removeListener() {
         if let listener {
             Self.recipients.removeValue(forKey: ObjectIdentifier(listener.observer))
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(listener.observer), .commonModes)
@@ -119,11 +133,24 @@ final class CorrectionField: CorrectionFieldReading {
         private var window: AXUIElement?
         private var document: Int?
 
-        private var mayRequestTree: Bool
+        private let electron: Bool
+        private var treeRequested: ContinuousClock.Instant?
+
+        /// No single query may hold up the queue. Set on every element: a
+        /// timeout does not carry over to the elements it returns.
+        private static let timeout: Float = 0.25
 
         init(pid: pid_t, electron: Bool) {
             self.pid = pid
-            mayRequestTree = electron
+            self.electron = electron
+        }
+
+        func forget() {
+            queue.async {
+                self.field = nil
+                self.window = nil
+                self.document = nil
+            }
         }
 
         func next() async -> (CorrectionSample, Listener?) {
@@ -134,30 +161,33 @@ final class CorrectionField: CorrectionFieldReading {
 
         private func read() -> (CorrectionSample, Listener?) {
             guard !IsSecureEventInputEnabled() else { return (.left, nil) }
-            if mayRequestTree {
-                mayRequestTree = false
-                _ = AccessibilityTextReader.requestManualAccessibility(processID: pid)
-            }
+            if treeRequested == nil { requestTree() }
             guard let current = AccessibilityTextReader.focusedTextElement(processID: pid) else {
-                return (field == nil ? .unavailable : .left, nil)
+                return (.unavailable, nil)
             }
-            if let field, !CFEqual(field, current) { return (.left, nil) }
-            guard let role = attribute(current, kAXRoleAttribute) as? String,
-                  ["AXTextField", "AXTextArea", "AXComboBox", "AXTextView"].contains(role),
-                  attribute(current, kAXSubroleAttribute) as? String != "AXSecureTextField" else { return (.left, nil) }
+            guard attribute(current, kAXSubroleAttribute) as? String != "AXSecureTextField" else { return (.left, nil) }
+            // Identity comes first: another field's value is never read here.
+            if let field, !CFEqual(field, current) { return (.moved("element"), nil) }
+            guard let role = attribute(current, kAXRoleAttribute) as? String else { return (.unavailable, nil) }
+            guard ["AXTextField", "AXTextArea", "AXComboBox", "AXTextView"].contains(role) else {
+                // Chromium drops an idle tree and then reports the page
+                // itself as focused. Ask for the tree again.
+                if let last = treeRequested, last.duration(to: .now) > .seconds(1) { requestTree() }
+                return (.moved("role_" + role), nil)
+            }
             let owner = AXCast.element(attribute(current, kAXWindowAttribute))
-            if let window, owner.map({ CFEqual($0, window) }) != true { return (.left, nil) }
+            if let window, let owner, !CFEqual(owner, window) { return (.moved("window"), nil) }
             // Read promptly on value change, before checking slower document metadata.
             let contents = AccessibilityTextReader.value(of: current)
             let page = documentKey(current, window: owner)
-            if field != nil && page != document { return (.left, nil) }
+            if field != nil, let page, let document, page != document { return (.moved("document"), nil) }
             var listener: Listener?
             if field == nil {
                 field = current
                 window = owner
-                document = page
                 listener = Listener.make(pid: pid, field: current, window: owner)
             }
+            if document == nil { document = page }
             guard let value = contents else { return (.unavailable, listener) }
             let caret = AccessibilityTextReader.caretLocation(of: current).flatMap { offset -> Int? in
                 guard offset >= 0 && offset <= value.utf16.count else { return nil }
@@ -166,19 +196,37 @@ final class CorrectionField: CorrectionFieldReading {
             return (.value(value, caret: caret), listener)
         }
 
+        private func requestTree() {
+            treeRequested = .now
+            guard electron, AXIsProcessTrusted() else { return }
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, Self.timeout)
+            AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        }
+
         private func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+            AXUIElementSetMessagingTimeout(element, Self.timeout)
             var ref: CFTypeRef?
             guard AXUIElementCopyAttributeValue(element, key as CFString, &ref) == .success else { return nil }
             return ref
         }
 
         /// Never keep URLs. A window title is not a reliable identity because
-        /// editing the first line of a note can change it.
+        /// editing the first line of a note can change it. Nil when unknown,
+        /// including when a slow app runs out the time allowed.
         private func documentKey(_ current: AXUIElement, window: AXUIElement?) -> Int? {
             for element in [current, window].compactMap({ $0 }) {
                 if let doc = attribute(element, kAXDocumentAttribute) { return Int(bitPattern: CFHash(doc)) }
             }
-            return AccessibilityTextReader.documentURL(processID: pid)?.hashValue
+            let started = ContinuousClock.now
+            var element = current
+            for _ in 0..<8 {
+                guard started.duration(to: .now) < .milliseconds(600) else { return nil }
+                if let url = attribute(element, kAXURLAttribute) { return Int(bitPattern: CFHash(url)) }
+                guard let parent = AXCast.element(attribute(element, kAXParentAttribute)) else { return nil }
+                element = parent
+            }
+            return nil
         }
     }
 }

@@ -20,11 +20,21 @@ struct CorrectionDraft {
 
     var isEmpty: Bool { spans.isEmpty }
 
+    /// Web editors swap spaces for no-break spaces as text is edited.
+    /// One character for one, so offsets and the caret stay valid.
+    private static func characters(_ text: String) -> [Character] {
+        text.map { $0 == "\u{00A0}" || $0 == "\u{202F}" ? " " : $0 }
+    }
+
+    /// Whether a field still shows exactly what was last read. Only then may
+    /// a session carry on in an editor the app has recreated.
+    func shows(_ text: String) -> Bool { !isEmpty && Self.characters(text) == value }
+
     /// A cleared editor (including Send), or a wholesale document replacement,
     /// ends this session. Keep the last state we know belongs to the old field.
     @discardableResult
     mutating func update(_ text: String) -> Bool {
-        let next = Array(text)
+        let next = Self.characters(text)
         if spans.isEmpty {
             value = next
             return true
@@ -84,7 +94,7 @@ struct CorrectionDraft {
     mutating func attach(
         _ inserted: String, caret: Int?, historyID: UUID?, language: String?
     ) -> Bool {
-        let original = inserted.trimmingCharacters(in: .whitespacesAndNewlines)
+        let original = String(Self.characters(inserted)).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !original.isEmpty,
               let range = CorrectionLearner.locate(Array(original), in: value, caretLocation: caret),
               !spans.contains(where: { $0.range.overlaps(range) }) else { return false }

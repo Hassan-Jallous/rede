@@ -297,7 +297,8 @@ struct MeetingStartSheet: View {
     @State private var consent = false
     @State private var sourceID = MeetingStartSheet.systemWideID
     @State private var apps: [MeetingCallCandidate] = []
-    @State private var microphone: AudioDevice?
+    /// Nil follows the system default.
+    @State private var pickedMicrophoneID: String?
     @State private var devices: [AudioDevice] = []
     @State private var error: String?
 
@@ -331,12 +332,20 @@ struct MeetingStartSheet: View {
                 if devices.isEmpty {
                     Text("Kein Mikrofon gefunden").foregroundStyle(.secondary)
                 } else {
-                    Picker("Mikrofon", selection: $microphone) {
+                    Picker("Mikrofon", selection: $pickedMicrophoneID) {
+                        Text(automaticMicrophone.map { "Automatisch (\($0.name))" } ?? "Automatisch").tag(String?.none)
+                        Divider()
                         ForEach(devices) { device in
-                            Text(device.name).tag(Optional(device))
+                            Text(device.name).tag(Optional(device.id))
                         }
                     }.labelsHidden()
                 }
+            }
+            if pickedMicrophoneID == nil, !devices.isEmpty {
+                Text("Nutzt das Mikrofon, das dein Mac gerade verwendet, zum Beispiel deine AirPods. Wechselt auch während der Aufnahme mit.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Divider()
             Toggle("Alle Beteiligten haben der Aufnahme zugestimmt", isOn: $consent)
@@ -361,9 +370,20 @@ struct MeetingStartSheet: View {
         .frame(width: 440)
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear(perform: load)
+        .onReceive(NotificationCenter.default.publisher(for: .vocaAudioDevicesChanged)) { _ in loadDevices() }
+    }
+
+    private var automaticMicrophone: AudioDevice? {
+        MeetingMicrophone.choose(among: devices, pickedID: nil, lidClosed: LidStateReader.isClosed())
+    }
+
+    private func loadDevices() {
+        devices = appState.availableInputDevices()
+        if let pickedMicrophoneID, !devices.contains(where: { $0.id == pickedMicrophoneID }) { self.pickedMicrophoneID = nil }
     }
 
     private func load() {
+        AudioDeviceMonitor.shared.start()
         let processes = MeetingCallDetector.audioProcesses()
         apps = MeetingCallDetector.recordableApps(among: processes)
         let detected = MeetingCallDetector.likelyCall(among: processes, ownBundleID: Bundle.main.bundleIdentifier)
@@ -371,11 +391,7 @@ struct MeetingStartSheet: View {
             if !apps.contains(where: { $0.bundleID == suggested.bundleID }) { apps.insert(suggested, at: 0) }
             sourceID = suggested.bundleID
         }
-        devices = appState.availableInputDevices()
-        microphone = MeetingMicrophone.choose(
-            among: devices, selectedID: appState.selectedAudioDeviceID,
-            lidClosed: LidStateReader.isClosed()
-        )
+        loadDevices()
     }
 
     private func start() {
@@ -394,7 +410,11 @@ struct MeetingStartSheet: View {
             return
         }
         do {
-            try coordinator.start(scope: scope, microphone: microphone)
+            loadDevices()
+            let microphone = MeetingMicrophone.choose(
+                among: devices, pickedID: pickedMicrophoneID, lidClosed: LidStateReader.isClosed()
+            )
+            try coordinator.start(scope: scope, microphone: microphone, pickedMicrophoneID: pickedMicrophoneID)
             if let id = coordinator.active?.id { didStart(id) }
             dismiss()
         } catch {

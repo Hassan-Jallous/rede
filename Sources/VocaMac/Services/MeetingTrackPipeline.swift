@@ -35,13 +35,18 @@ final class MeetingTrackPipeline {
     }
 
     let speaker: MeetingSpeaker
-    let ring: MeetingAudioRing
+    private(set) var ring: MeetingAudioRing
     let writer: MeetingTrackWriter
     private var resampler: MeetingStreamResampler
     private var scratch: [Float]
     private var resampled: [Float] = []
     private(set) var droppedFramesTotal = 0
     private(set) var isFinished = false
+    /// 16 kHz samples on this track so far, and the host time of the first.
+    private var written = 0
+    private var firstHostTime: UInt64 = 0
+    /// A new device was swapped in: fill the time until its first buffer.
+    private var needsAlignment = false
 
     init(speaker: MeetingSpeaker, ring: MeetingAudioRing, sourceRate: Double, writer: MeetingTrackWriter) {
         self.speaker = speaker
@@ -55,10 +60,37 @@ final class MeetingTrackPipeline {
     /// Source rate after rounding.
     var sourceRate: Int { resampler.inputRate }
 
+    /// Continue this track from another device, or from the same one at a new
+    /// rate. What the old one delivered is written first. The time without a
+    /// device becomes silence, so both tracks stay in step.
+    func replaceSource(ring next: MeetingAudioRing, sourceRate: Double) throws -> DrainReport {
+        let report = try drain()
+        guard !isFinished else { return report }
+        resampler = MeetingStreamResampler(inputRate: sourceRate)
+        if next !== ring {
+            ring = next
+            if scratch.count != next.capacity { scratch = [Float](repeating: 0, count: next.capacity) }
+            needsAlignment = true
+        }
+        return report
+    }
+
     /// Moves everything waiting in the ring to disk.
     func drain() throws -> DrainReport {
         guard !isFinished else { return DrainReport() }
         var report = DrainReport()
+        let host = ring.firstBufferHostTime
+        if firstHostTime == 0 { firstHostTime = host }
+        if needsAlignment, ring.framesReceived > 0 {
+            needsAlignment = false
+            if host > firstHostTime, firstHostTime != 0 {
+                let position = Int(MeetingCoordinator.seconds(fromHostTicks: host - firstHostTime) * Double(MeetingStreamResampler.outputRate))
+                if position > written {
+                    report.closedSegments += try writer.appendSilence(position - written)
+                    written = position
+                }
+            }
+        }
         while true {
             let drained = scratch.withUnsafeMutableBufferPointer { ring.drain(into: $0) }
             if drained.frames > 0 {
@@ -66,6 +98,7 @@ final class MeetingTrackPipeline {
                 scratch.withUnsafeBufferPointer { buffer in
                     resampler.process(UnsafeBufferPointer(rebasing: buffer[0..<drained.frames]), into: &resampled)
                 }
+                written += resampled.count
                 report.closedSegments += try resampled.withUnsafeBufferPointer { try writer.append($0) }
                 report.drainedFrames += drained.frames
             }
@@ -75,6 +108,7 @@ final class MeetingTrackPipeline {
                 droppedFramesTotal += drained.droppedAfter
                 report.droppedFrames += drained.droppedAfter
                 let silence = Int(Double(drained.droppedAfter) * Double(MeetingStreamResampler.outputRate) / Double(max(1, sourceRate)))
+                written += silence
                 report.closedSegments += try writer.appendSilence(silence)
             }
             if drained.frames < scratch.count { break }

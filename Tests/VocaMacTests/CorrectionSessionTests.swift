@@ -15,6 +15,8 @@ final class CorrectionSessionTests: XCTestCase {
             if waiting { return await withCheckedContinuation { suspended = $0 } }
             return reading
         }
+        var rebinds = 0
+        func rebind() { rebinds += 1 }
         func stop() { stopped = true; signal = nil }
     }
 
@@ -223,5 +225,97 @@ final class CorrectionSessionTests: XCTestCase {
         s.field.suspended?.resume(returning: .value("Mit GitHub", caret: 10))
         await Task.yield()
         XCTAssertTrue(s.fixes.isEmpty)
+    }
+
+    // MARK: - Chromium apps that lose the field for a moment
+
+    private func dictate(_ session: Session, _ text: String, first: CorrectionSample) async {
+        let count = session.field.samples
+        session.field.reading = first
+        session.observer.observe(
+            insertedText: text, processID: 123, language: "de", historyID: UUID(),
+            app: RunningAppSnapshot(displayName: "Editor"), isKnownWord: { _ in false }
+        )
+        await session.waitForRead(count)
+        await Task.yield()
+    }
+
+    func testFieldNotReadyRightAfterPasteStillLearns() async throws {
+        for first in [CorrectionSample.moved("role_AXWebArea"), .moved("element"), .moved("document"), .unavailable] {
+            let s = Session()
+            await dictate(s, "Weiter mit Operautern, das geht schneller.", first: first)
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertFalse(s.field.stopped)
+            await s.change("Weiter mit Operautern, das geht schneller.")
+            await s.change("Weiter mit OpenRouter, das geht schneller.")
+            await s.change("")
+            XCTAssertEqual(s.fixes, ["OpenRouter"])
+        }
+    }
+
+    func testFocusNotificationWhileWaitingForTextIsNotTheEnd() async throws {
+        let s = Session()
+        await dictate(s, "Das habe ich mit Open Road gemacht.", first: .value("", caret: 0))
+        s.field.signal?(false)
+        await s.change("Das habe ich mit Open Road gemacht.")
+        await s.change("Das habe ich mit openrouter gemacht.")
+        await s.change("")
+        XCTAssertEqual(s.fixes, ["openrouter"])
+    }
+
+    func testEditorRecreatedWithSameTextKeepsFollowing() async {
+        let s = Session()
+        await s.attach("Mit Superbase.")
+        let count = s.field.samples
+        s.field.reading = .moved("element")
+        s.field.signal?(false)
+        await s.waitForRead(count)
+        XCTAssertGreaterThan(s.field.rebinds, 0)
+        await s.change("Mit Superbase.")
+        await s.change("Mit Supabase.")
+        await s.change("")
+        XCTAssertEqual(s.fixes, ["Supabase"])
+    }
+
+    func testOtherFieldIsNeverTakenForTheDictation() async throws {
+        let s = Session()
+        await s.attach("Mit Superbase.")
+        await s.change("Mit Supabase.")
+        let count = s.field.samples
+        s.field.reading = .moved("element")
+        s.field.signal?(false)
+        await s.waitForRead(count)
+        await s.change("Mit Supabase und GitHub.")
+        try await Task.sleep(for: .milliseconds(1_800))
+        XCTAssertTrue(s.field.stopped)
+        XCTAssertEqual(s.fixes, ["Supabase"])
+        XCTAssertEqual(s.edits, ["Mit Supabase."])
+    }
+
+    func testNextDictationSurvivesSendingThePreviousMessage() async {
+        let s = Session()
+        await s.attach("Hallo Namratha.")
+        await s.change("Hallo Namrata.")
+        await s.attach("Weiter mit Operautern, das geht schneller.")
+        for _ in 0..<50 { await Task.yield() }
+        await s.change("Weiter mit OpenRouter, das geht schneller.")
+        await s.change("")
+        XCTAssertEqual(s.fixes, ["Namrata", "OpenRouter"])
+    }
+
+    func testNoBreakSpacesFromWebEditor() async {
+        let s = Session()
+        await s.attach("Mit Open Rotor weiter.", in: "Mit\u{00A0}Open Rotor weiter.\u{00A0}")
+        await s.change("Mit\u{00A0}OpenRouter weiter.\u{00A0}")
+        await s.change("")
+        XCTAssertEqual(s.fixes, ["OpenRouter"])
+    }
+
+    func testGivesUpWhenTextNeverAppears() async throws {
+        let s = Session()
+        await dictate(s, "Kommt nie an.", first: .moved("role_AXWebArea"))
+        try await Task.sleep(for: .milliseconds(8_700))
+        XCTAssertTrue(s.field.stopped)
+        XCTAssertTrue(s.edits.isEmpty)
     }
 }

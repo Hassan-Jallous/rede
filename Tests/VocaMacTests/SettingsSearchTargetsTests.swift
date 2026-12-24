@@ -115,4 +115,12 @@ final class SettingsSearchTargetsTests: XCTestCase {
             XCTAssertTrue(writingTab.contains(id), "\(id) opens Writing AI, which doesn't declare it")
         }
     }
+
+    @MainActor
+    func testMusicLevelIsShownInPercentAndFoundInSettings() {
+        XCTAssertEqual(CalmSystemSettings.playbackLevel(35), "35 %")
+        XCTAssertEqual(CalmSystemSettings.playbackLevel(0), "Stumm")
+        XCTAssertEqual(CalmSystemSettings.playbackLevel(140), "100 %")
+        XCTAssertTrue(SettingsSearchIndex.matches(query: "lautstärke").contains { $0.id == "playback-level" })
+    }
 }

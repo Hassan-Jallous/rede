@@ -81,12 +81,9 @@ struct CalmSystemSettings: View {
                         isOn: $appState.lowersPlayback
                     )
                     .disabled(appState.duckOtherAudioEnabled)
+                    .settingsTarget("playback-level")
                     if appState.lowersPlayback && !appState.duckOtherAudioEnabled {
-                        CalmRow("Restlautstärke", description: "Nach dem Diktat blendet die Musik wieder ein.") {
-                            CalmDropdown(selection: $appState.playbackPercent, options: [5, 10, 15, 20, 25, 35, 50, 75].map {
-                                CalmOption($0, "\($0) %")
-                            })
-                        }
+                        playbackLevelRow
                         if let issue = appState.playbackIssue {
                             Text(issue).font(.caption).foregroundStyle(.secondary)
                         }
@@ -197,6 +194,34 @@ struct CalmSystemSettings: View {
     }
 
     // MARK: Rows
+
+    private var playbackLevelRow: some View {
+        CalmRow(
+            "Lautstärke beim Diktieren",
+            description: "So laut spielt die Musik weiter, während du sprichst. Danach wird sie wieder normal laut."
+        ) {
+            HStack(spacing: 10) {
+                CalmSlider(
+                    value: Binding(
+                        get: { Double(appState.playbackPercent) },
+                        set: { appState.playbackPercent = Int($0.rounded()) }
+                    ),
+                    in: 0...100, step: 1, label: "Lautstärke beim Diktieren",
+                    valueText: Self.playbackLevel(appState.playbackPercent)
+                )
+                .frame(width: 170)
+                Text(Self.playbackLevel(appState.playbackPercent))
+                    .font(CalmFont.note)
+                    .monospacedDigit()
+                    .foregroundStyle(CalmColor.muted)
+                    .frame(width: 52, alignment: .trailing)
+            }
+        }
+    }
+
+    static func playbackLevel(_ percent: Int) -> String {
+        percent <= 0 ? "Stumm" : "\(min(percent, 100)) %"
+    }
 
     private var soundRow: some View {
         CalmRow("Start and stop sound") {

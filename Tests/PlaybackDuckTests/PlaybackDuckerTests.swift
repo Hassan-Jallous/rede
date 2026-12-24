@@ -42,7 +42,7 @@ final class PlaybackDuckerTests: XCTestCase {
         system.processes = [Fixtures.chromeHelper]
         let ducker = PlaybackDucker(manager: ProcessTapManager(environment: system.environment))
         ducker.start(percent: 0) { XCTFail($0) }
-        XCTAssertEqual(system.liveTaps.first?.startLevel, 0.01)
+        XCTAssertEqual(system.liveTaps.first?.startLevel, 0)
         ducker.restore()
         ducker.restore(immediate: true)
         XCTAssertTrue(system.liveTaps.isEmpty)

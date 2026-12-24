@@ -19,7 +19,7 @@ public final class PlaybackDucker {
         guard !manager.isSessionActive else { return }
         manager.setErrorHandler(report)
         manager.startProcessListMonitoring()
-        manager.duck(bundleIDs: [], duckAll: true, duckLevel: Float(min(100, max(1, percent))) / 100)
+        manager.duck(bundleIDs: [], duckAll: true, duckLevel: Float(min(100, max(0, percent))) / 100)
     }
 
     public func restore(immediate: Bool = false) {

@@ -46,6 +46,11 @@ struct MeetingCaptureStreams {
 @MainActor
 protocol MeetingCaptureBackend: AnyObject {
     func start(scope: MeetingCaptureScope, microphone: AudioDevice?) throws -> MeetingCaptureStreams
+    /// Records from another microphone. Nil, and nothing changed, when it
+    /// does not start.
+    func switchMicrophone(to device: AudioDevice) -> MeetingCaptureStreams.Stream?
+    /// The running sources at the rates their devices have now.
+    func currentStreams() -> [MeetingSpeaker: MeetingCaptureStreams.Stream]
     func stop()
 }
 
@@ -93,6 +98,16 @@ final class MeetingCoordinator: ObservableObject {
     private var runningJobID: UUID?
     private var rerunAfterJob: Set<UUID> = []
     private var liveTranscriptBlocked: Set<UUID> = []
+
+    // The microphone of the running recording.
+    var inputDevices: () -> [AudioDevice] = { AudioEngine.availableInputDevices() }
+    var isLidClosed: () -> Bool = { LidStateReader.isClosed() }
+    private var pickedMicrophoneID: String?
+    private var microphoneID: String?
+    private var rates: [MeetingSpeaker: Double] = [:]
+    private var lastRateCheck = Date.distantPast
+    private var deviceObserver: NSObjectProtocol?
+    private var microphoneRetry: Task<Void, Never>?
 
     init(
         store: MeetingStore, backend: MeetingCaptureBackend,
@@ -161,7 +176,9 @@ final class MeetingCoordinator: ObservableObject {
 
     /// Starts a recording. The caller has shown the consent dialog; this is
     /// never called automatically.
-    func start(scope: MeetingCaptureScope, microphone: AudioDevice?, title: String? = nil, now: Date = Date()) throws {
+    /// - Parameter pickedMicrophoneID: The microphone the user picked by hand.
+    ///   Nil follows the system default for the whole recording.
+    func start(scope: MeetingCaptureScope, microphone: AudioDevice?, pickedMicrophoneID: String? = nil, title: String? = nil, now: Date = Date()) throws {
         guard active == nil else { return }
         lastError = nil
         let id = UUID()
@@ -210,15 +227,79 @@ final class MeetingCoordinator: ObservableObject {
         records.insert(record, at: 0)
         active = ActiveMeeting(id: id, startedAt: now, scope: scope, microphoneName: streams.microphoneName)
         MeetingActivity.isRecording = true
+        rates = [.local: streams.local?.sampleRate, .remote: streams.remote?.sampleRate].compactMapValues { $0 }
+        followMicrophone(from: microphone, pickedID: pickedMicrophoneID, hasTrack: streams.local != nil)
         session.start { [weak self] update in
             Task { @MainActor [weak self] in self?.apply(update, to: id) }
         }
         VocaLogger.info(.audioEngine, "Meeting recording started local=\(streams.local != nil) remote=\(streams.remote != nil) appScope=\(scope != .systemWide)")
     }
 
+    // MARK: - Microphone changes while recording
+
+    private func followMicrophone(from device: AudioDevice?, pickedID: String?, hasTrack: Bool) {
+        stopFollowingMicrophone()
+        guard hasTrack else { return }
+        pickedMicrophoneID = pickedID
+        microphoneID = device?.id
+        deviceObserver = NotificationCenter.default.addObserver(
+            forName: .vocaAudioDevicesChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateMicrophone() }
+        }
+    }
+
+    private func stopFollowingMicrophone() {
+        microphoneRetry?.cancel()
+        microphoneRetry = nil
+        if let deviceObserver { NotificationCenter.default.removeObserver(deviceObserver) }
+        deviceObserver = nil
+        pickedMicrophoneID = nil
+        microphoneID = nil
+    }
+
+    /// AirPods were put in or taken out: carry on with the microphone that
+    /// is right now. A Bluetooth device may need a moment before it starts.
+    func updateMicrophone(retriesLeft: Int = 3) {
+        microphoneRetry?.cancel()
+        microphoneRetry = nil
+        guard let id = active?.id, let session, let microphoneID,
+              let device = MeetingMicrophone.choose(among: inputDevices(), pickedID: pickedMicrophoneID, lidClosed: isLidClosed()),
+              device.id != microphoneID else { return }
+        guard let stream = backend.switchMicrophone(to: device) else {
+            VocaLogger.warning(.audioEngine, "Meeting microphone switch failed retries=\(retriesLeft)")
+            guard retriesLeft > 0 else { return }
+            microphoneRetry = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                self?.updateMicrophone(retriesLeft: retriesLeft - 1)
+            }
+            return
+        }
+        self.microphoneID = device.id
+        rates[.local] = stream.sampleRate
+        let update = session.replaceSource(of: .local, ring: stream.ring, sourceRate: stream.sampleRate)
+        active?.microphoneName = device.name
+        mutate(id) { $0.microphoneName = device.name }
+        VocaLogger.info(.audioEngine, "Meeting microphone switched built_in=\(device.isBuiltIn) rate=\(Int(stream.sampleRate))")
+        apply(update, to: id)
+    }
+
+    /// Headphones change their rate as a call opens or closes their
+    /// microphone. Without this the track would play too fast or too slow.
+    private func updateRates(now: Date) {
+        guard let id = active?.id, let session, now.timeIntervalSince(lastRateCheck) >= 1 else { return }
+        lastRateCheck = now
+        for (speaker, stream) in backend.currentStreams() where rates[speaker] != nil && rates[speaker] != stream.sampleRate {
+            rates[speaker] = stream.sampleRate
+            VocaLogger.info(.audioEngine, "Meeting device rate changed local=\(speaker == .local) rate=\(Int(stream.sampleRate))")
+            apply(session.replaceSource(of: speaker, ring: stream.ring, sourceRate: stream.sampleRate), to: id, now: now)
+        }
+    }
+
     /// Stops the recording, keeps every segment and queues transcription.
     func stop() {
         guard let active else { return }
+        stopFollowingMicrophone()
         backend.stop()
         let update = session?.finish()
         session = nil
@@ -237,6 +318,7 @@ final class MeetingCoordinator: ObservableObject {
     /// at the next launch from the last finished segment.
     func stopForTermination() {
         if let active {
+            stopFollowingMicrophone()
             backend.stop()
             let update = session?.finish()
             session = nil
@@ -279,6 +361,7 @@ final class MeetingCoordinator: ObservableObject {
         if !update.closed.isEmpty { record?.voiceAnalysisDone = false }
         if changed, let record { persist(record) }
         if active?.id == id { updateLevels(update, now: now) }
+        updateRates(now: now)
         if let error = update.error {
             lastError = error
             if active?.id == id { stop() }
@@ -340,7 +423,7 @@ final class MeetingCoordinator: ObservableObject {
         return warnings
     }
 
-    static func seconds(fromHostTicks ticks: UInt64) -> Double {
+    nonisolated static func seconds(fromHostTicks ticks: UInt64) -> Double {
         var info = mach_timebase_info_data_t()
         mach_timebase_info(&info)
         guard info.denom != 0 else { return 0 }
